@@ -195,9 +195,36 @@ def test_parse_time_arg_relative():
 def test_parse_time_arg_iso():
     result = _parse_time_arg("2026-01-15T12:00:00", datetime.min, now=datetime.min)
     # Naive datetimes are interpreted in the user's local timezone
-    from modal._utils.time_utils import locale_tz
+    expected = datetime(2026, 1, 15, 12, 0, 0).astimezone()
+    assert result == expected
 
-    assert result == datetime(2026, 1, 15, 12, 0, 0, tzinfo=locale_tz())
+
+def test_parse_time_arg_iso_dst_aware():
+    """Naive ISO datetimes must resolve the UTC offset for the *parsed* date,
+    not the current moment. Regression test for #4159."""
+    import os
+    import time
+
+    old_tz = os.environ.get("TZ")
+    try:
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+
+        now = datetime(2026, 7, 1, tzinfo=timezone.utc)
+
+        # January 15 → EST (UTC-5)
+        winter = _parse_time_arg("2026-01-15T12:00:00", datetime.min, now=now)
+        assert winter.utcoffset() == timedelta(hours=-5)
+
+        # July 15 → EDT (UTC-4)
+        summer = _parse_time_arg("2026-07-15T12:00:00", datetime.min, now=now)
+        assert summer.utcoffset() == timedelta(hours=-4)
+    finally:
+        if old_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old_tz
+        time.tzset()
 
 
 def test_parse_time_arg_iso_with_explicit_tz_in_value():
@@ -1645,38 +1672,53 @@ class _FakeLogSource:
 
 @pytest.mark.asyncio
 async def test_logs_manager_fetch_interprets_naive_datetime_as_local_time(monkeypatch):
-    import modal._logs_manager
+    import os
+    import time
+
     from modal._logs_manager import _LogsManager
 
-    monkeypatch.setattr(modal._logs_manager, "locale_tz", lambda: timezone(timedelta(hours=-4)))
+    old_tz = os.environ.get("TZ")
+    try:
+        # America/New_York: EDT (UTC-4) in July, EST (UTC-5) in January
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
 
-    log_source = _FakeLogSource()
-    manager = _LogsManager(log_source)
+        log_source = _FakeLogSource()
+        manager = _LogsManager(log_source)
 
-    with pytest.raises(TypeError):
-        [_ async for _ in manager.fetch(since="1h")]  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            [_ async for _ in manager.fetch(since="1h")]  # type: ignore[arg-type]
 
-    logs = [_ async for _ in manager.fetch(since=datetime(2026, 7, 16, 12, 13), until=datetime(2026, 7, 16, 12, 20))]
-    assert logs == []
-    assert len(log_source.count_requests) == 1
-    assert log_source.count_requests[0].since.ToDatetime(tzinfo=timezone.utc) == datetime(
-        2026, 7, 16, 16, 13, tzinfo=timezone.utc
-    )
-    assert log_source.count_requests[0].until.ToDatetime(tzinfo=timezone.utc) == datetime(
-        2026, 7, 16, 16, 20, tzinfo=timezone.utc
-    )
-
-    logs = [
-        _
-        async for _ in manager.fetch(
-            since=datetime(2026, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=-5))),
-            until=datetime(2026, 1, 1, 1, 0, tzinfo=timezone(timedelta(hours=-5))),
+        # July 16 12:13 naive → EDT (UTC-4) → 16:13 UTC
+        logs = [
+            _ async for _ in manager.fetch(since=datetime(2026, 7, 16, 12, 13), until=datetime(2026, 7, 16, 12, 20))
+        ]
+        assert logs == []
+        assert len(log_source.count_requests) == 1
+        assert log_source.count_requests[0].since.ToDatetime(tzinfo=timezone.utc) == datetime(
+            2026, 7, 16, 16, 13, tzinfo=timezone.utc
         )
-    ]
-    assert logs == []
-    assert log_source.count_requests[-1].since.ToDatetime(tzinfo=timezone.utc) == datetime(
-        2026, 1, 1, 5, 0, tzinfo=timezone.utc
-    )
+        assert log_source.count_requests[0].until.ToDatetime(tzinfo=timezone.utc) == datetime(
+            2026, 7, 16, 16, 20, tzinfo=timezone.utc
+        )
+
+        logs = [
+            _
+            async for _ in manager.fetch(
+                since=datetime(2026, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=-5))),
+                until=datetime(2026, 1, 1, 1, 0, tzinfo=timezone(timedelta(hours=-5))),
+            )
+        ]
+        assert logs == []
+        assert log_source.count_requests[-1].since.ToDatetime(tzinfo=timezone.utc) == datetime(
+            2026, 1, 1, 5, 0, tzinfo=timezone.utc
+        )
+    finally:
+        if old_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old_tz
+        time.tzset()
 
 
 @pytest.mark.asyncio

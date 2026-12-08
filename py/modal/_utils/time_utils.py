@@ -313,7 +313,7 @@ def as_timestamp(arg: datetime | str | None) -> float:
         raise TypeError(f"Invalid argument: {arg}")
 
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=locale_tz())
+        dt = dt.astimezone()
     return dt.timestamp()
 
 

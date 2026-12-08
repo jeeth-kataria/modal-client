@@ -15,7 +15,6 @@ from modal._logs import LogsFilters, fetch_logs, tail_logs
 from modal._supports_logs import _LogQueryData, _SupportsImageLogs, _SupportsLogs
 from modal._utils.async_utils import synchronize_api
 from modal._utils.grpc_utils import RETRYABLE_GRPC_STATUS_CODES as _RETRYABLE_STREAM_STATUSES
-from modal._utils.time_utils import locale_tz
 from modal.config import logger
 from modal.exception import InternalError, NotFoundError, ResourceExhaustedError, ServiceError
 from modal.types import LogEntry, LogSource
@@ -42,7 +41,7 @@ def _normalize_utc_datetime(value: datetime, name: str) -> datetime:
     if not isinstance(value, datetime):
         raise TypeError(f"{name} must be a datetime")
     if value.tzinfo is None:
-        return value.replace(tzinfo=locale_tz()).astimezone(timezone.utc)
+        return value.astimezone().astimezone(timezone.utc)
     return value.astimezone(timezone.utc)
 
 

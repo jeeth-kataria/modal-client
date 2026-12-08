@@ -19,7 +19,7 @@ from ._audit_logs.list import fetch_audit_logs, fetch_newest_audit_logs
 from ._load_context import LoadContext
 from ._object import _Object
 from ._resolver import Resolver
-from ._utils.time_utils import is_utc_month_aligned, locale_tz, parse_billing_cycle, timestamp_to_localized_dt
+from ._utils.time_utils import is_utc_month_aligned, parse_billing_cycle, timestamp_to_localized_dt
 from .client import _Client
 from .types import (
     AuditEvent,
@@ -169,12 +169,12 @@ class _WorkspaceAuditLogsManager:
     def _range(since: datetime | None, until: datetime | None) -> tuple[int, int]:
         until = until or datetime.now(timezone.utc)
         if until.tzinfo is None:
-            until = until.replace(tzinfo=locale_tz())
+            until = until.astimezone()
         until = until.astimezone(timezone.utc)
         if since is None:
             since = until - _AUDIT_LOG_DEFAULT_WINDOW
         elif since.tzinfo is None:
-            since = since.replace(tzinfo=locale_tz())
+            since = since.astimezone()
         since = since.astimezone(timezone.utc)
         return int(since.timestamp() * 1000), int(until.timestamp() * 1000)
 

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from click import UsageError
 
 from modal._logs import _FETCH_LIMIT, _MAX_FETCH_RANGE, LogsFilters
-from modal._utils.time_utils import locale_tz, parse_duration
+from modal._utils.time_utils import parse_duration
 from modal_proto import api_pb2
 
 from .utils import _fetch_app_logs, _stream_app_logs, _tail_app_logs
@@ -38,7 +38,11 @@ def _parse_time_arg(value: str | None, default: datetime, *, now: datetime) -> d
     try:
         dt = datetime.fromisoformat(value)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=locale_tz())
+            # astimezone() on a naive datetime resolves the UTC offset
+            # from the system timezone rules for the *parsed* date,
+            # correctly handling DST transitions (unlike locale_tz()
+            # which captures the offset at the current instant).
+            dt = dt.astimezone()
         return dt
     except ValueError:
         raise UsageError(f"Invalid time format: '{value}'. Use a relative duration (e.g. '2h') or ISO 8601 datetime.")
